@@ -1,8 +1,3 @@
-#profile-title: base64:U3BsYXRlIFZQTiDCtyDQntCx0YnQuNC5INC/0YPQuw==
-#announce: base64:0JLRgdC1INC/0YDQvtCy0LXRgNC10L3QvdGL0LUg0YHQtdGA0LLQtdGA0YsgKFZMRVNTLCBSZWFsaXR5LCBTUywgVk1lc3MsIFRyb2phbiwgSHkyKS4=
-#profile-update-interval: 4
-#profile-web-page-url: https://spl-project.cyou/
-#support-url: https://t.me/splatevpn
 hy2://0xJ5rAQVkpnQxcwec26DWh@188.225.38.181:443?insecure=1&sni=www.godotengine.org#%F0%9F%87%B7%F0%9F%87%BA%20%D0%93%D0%B5%D1%80%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F%20%237%20%7C%20369ms%20%7C%2071.5%20Mbps
 vless://3b091901-a07f-408a-9cd8-f7d785b90f77@200.165.234.74:8451?flow=xtls-rprx-vision&security=reality&sni=twitch.tv&fp=firefox&pbk=kB6YhYZbonyvtLdx3jwkzyNH9JrYhvCsdj8gcVVDHU4&sid=1bf9037908116e5e#%F0%9F%87%B7%F0%9F%87%BA%20%D0%9D%D0%B8%D0%B4%D0%B5%D1%80%D0%BB%D0%B0%D0%BD%D0%B4%D1%8B%20%231%20%7C%20381ms%20%7C%2082.3%20Mbps
 vless://9163d1ce-3c3d-49b3-a19d-b3620f44a3a8@79.137.192.136:25566?flow=xtls-rprx-vision&security=reality&sni=kookas.fi&fp=firefox&pbk=qB_eMu3ZO_wGITnyIqJ7Kt39-h9oHFnHlQQEqA-r3VA&sid=43dcff53849b81e6#%F0%9F%87%B7%F0%9F%87%BA%20%D0%93%D0%B5%D1%80%D0%BC%D0%B0%D0%BD%D0%B8%D1%8F%20%239%20%7C%20394ms%20%7C%2057.2%20Mbps
