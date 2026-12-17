@@ -15,7 +15,14 @@
 # marked, ts, suggest, server, port, uuid).
 # Resume: свежие записи карты не перепроверяются (--fresh дней), результаты
 # этапа 1 лежат в audit_state.json рядом с картой и переживают обрыв.
-import os, sys, re, json, csv, time, random, argparse, collections
+# server:port:id (17.12): API ядра их НЕ отдаёт, карта рождалась без ключа
+# и чистильщик не мог сопоставить записи с нодами (301 из 5773). Скрипт сам
+# парсит опубликованные подписки (публичный репозиторий, jsdelivr; sub3 там
+# урезана до 15 — полная только с AUDIT_GH_TOKEN, тогда приватный raw) и
+# подставляет server/port/uuid по (provider, имя без префикса). Имя-дубль с
+# разными ключами не подставляется (угадывать нельзя), считается отдельно.
+# AUDIT_SUBS=off отключает, AUDIT_SUB_BASE — свой базовый URL файлов.
+import os, sys, re, json, csv, time, random, argparse, collections, base64
 import urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -31,6 +38,11 @@ DELAY_URL = os.environ.get('AUDIT_DELAY_URL', 'https://www.gstatic.com/generate_
 URLS    = os.environ.get('EXIT_URLS', 'https://ipinfo.io/json,https://api.country.is/').split(',')
 # ВНИМАНИЕ: EXIT_URLS делится по запятым — URL с запятыми внутри query развалится.
 PROVIDERS = ('sub1', 'sub2', 'sub3', 'sub4', 'sub5', 'sub6', 'sub10', 'sub11', 'sub12')
+SUB_FILES = {'sub2': 'sub2_v2_clean.txt', 'sub11': 'inno-sub10_clean.txt'}
+GH_TOKEN  = os.environ.get('AUDIT_GH_TOKEN', '')
+SUB_BASE  = os.environ.get('AUDIT_SUB_BASE',
+    'https://raw.githubusercontent.com/n1kopoll/mihomo-private/main/' if GH_TOKEN
+    else 'https://cdn.jsdelivr.net/gh/n1kopoll/mihomo-parser@main/')
 PREFIX  = re.compile(r'^\[[^\]]+\]\s*')
 FLAG    = re.compile('[\U0001F1E6-\U0001F1FF]{2}')
 MARK    = re.compile(r'\[RU>([A-Z]{2})\]')
@@ -82,6 +94,69 @@ def flag_code(name):
 def flag_emoji(cc): return ''.join(chr(0x1F1E6 + ord(c) - 65) for c in cc)
 
 def orig_name(name): return PREFIX.sub('', name)
+
+def _b64(s):
+    s = s.strip().translate(str.maketrans('-_', '+/'))
+    return base64.b64decode(s + '=' * (-len(s) % 4))
+
+def parse_link(line):
+    """(имя, server, port, id) одной ссылки — ключ как node_key() чистильщика:
+    vmess id/port из JSON; остальные ident = userinfo как в ссылке (unquote),
+    ss без @ — ident из декодированного base64 (method:password)."""
+    if '://' not in line: return None
+    proto, rest = line.split('://', 1)
+    name = urllib.parse.unquote(line.rsplit('#', 1)[-1]) if '#' in line else ''
+    try:
+        if proto == 'vmess':
+            js = json.loads(_b64(rest.split('#')[0]).decode('utf-8', 'replace'))
+            return (js.get('ps') or name, str(js.get('add') or ''),
+                    int(js.get('port') or 0), str(js.get('id') or ''))
+        main = rest.split('?', 1)[0].split('#', 1)[0]
+        if '@' in main:
+            ident, hp = main.split('@', 1)
+            ident = urllib.parse.unquote(ident)
+        else:                                   # ss legacy: всё в base64
+            dec = _b64(main).decode('utf-8', 'replace')
+            if '@' not in dec: return None
+            ident, hp = dec.split('@', 1)
+        host, _, port = hp.rstrip('/').rpartition(':')
+        if not host or not port.isdigit(): return None
+        return name, host.strip('[]'), int(port), ident
+    except Exception:
+        return None
+
+def sub_index(providers):
+    """{(provider, имя): (server, port, id)} из опубликованных подписок.
+    Дубли имени с разными ключами выбрасываются и считаются."""
+    if os.environ.get('AUDIT_SUBS') == 'off': return {}, {}
+    index, amb, stats = {}, set(), {}
+    for p in providers:
+        fname = SUB_FILES.get(p, p + '_clean.txt')
+        try:
+            req = urllib.request.Request(SUB_BASE + fname,
+                                         headers={'User-Agent': 'curl/8.5.0'})
+            if GH_TOKEN: req.add_header('Authorization', 'Bearer ' + GH_TOKEN)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                text = r.read().decode('utf-8', 'replace')
+        except Exception as e:
+            print('  ! подписка %s не скачалась (%s) — server:port для неё не будет'
+                  % (p, type(e).__name__), file=sys.stderr)
+            stats[p] = (0, 0); continue
+        if '://' not in text:                   # base64-обёртка (sub3/sub12)
+            try: text = _b64(text).decode('utf-8', 'replace')
+            except Exception: pass
+        n = dup = 0
+        for line in text.splitlines():
+            got = parse_link(line.strip())
+            if not got or not got[0] or not got[1]: continue
+            n += 1
+            key, val = (p, got[0]), got[1:]
+            if key in amb: dup += 1; continue
+            if key in index and index[key] != val:
+                del index[key]; amb.add(key); dup += 1; continue
+            index[key] = val
+        stats[p] = (n, dup)
+    return index, stats
 
 def verdict(flag, exit_cc):
     if not exit_cc: return 'DEAD'
@@ -191,6 +266,14 @@ def main():
         sys.exit('группа %s пуста — синхронизируй провайдеров в Bettbox' % GROUP)
 
     details = provider_nodes(providers)
+    index, sub_stats = sub_index(providers)
+    enriched = collections.Counter()
+    for n, (p, srv, prt, uu) in list(details.items()):
+        if srv and prt and uu: continue
+        got = index.get((p, orig_name(n)))
+        if got:
+            details[n] = (p, got[0], got[1], got[2])
+            enriched[p] += 1
     names = [n for n in names if n in details]
     if a.only:
         rx = re.compile(a.only)
@@ -209,6 +292,11 @@ def main():
         print('  %-8s %5d / %5d' % (p, counts.get(p, 0), todo_counts.get(p, 0)))
     print('итого: %d / %d' % (len(names), len(todo)))
     nodetail = [n for n in todo if not details[n][1]]
+    if sub_stats:
+        print('server:port:id из подписок (в файле / дублей имени / подставлено):')
+        for p in providers:
+            n_file, dup = sub_stats.get(p, (0, 0))
+            print('  %-8s %5d / %d / %d' % (p, n_file, dup, enriched.get(p, 0)))
     if nodetail:
         print('  ! ВНИМАНИЕ: %d нод без server — карта для них только по имени' % len(nodetail))
     if a.dry:
