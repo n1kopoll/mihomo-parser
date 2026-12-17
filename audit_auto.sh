@@ -5,16 +5,26 @@
 # считает ноды, гоняет тест, пакует результат в архив
 # и открывает отправку архива. Ничего нажимать больше не надо,
 # только выбрать Muse в окне отправки.
-# Использование: bash audit_auto.sh        — мобильная сеть
-#                bash audit_auto.sh wifi   — Wi-Fi
+# Использование: bash audit_auto.sh             — мобильная сеть
+#                bash audit_auto.sh wifi        — Wi-Fi
+#                bash audit_auto.sh fresh       — тест заново, даже если карта свежая
+#                bash audit_auto.sh wifi fresh  — Wi-Fi заново
+# Свежая готовая карта (меньше суток) не перегоняется: сразу архив и отправка.
 set -u
 set -o pipefail
 
-MODE="${1:-mob}"
+MODE="mob"; FORCE=0
+for arg in "$@"; do
+  case "$arg" in
+    mob) MODE="mob" ;;
+    wifi) MODE="wifi" ;;
+    fresh) FORCE=1 ;;
+    *) echo "Не понял: $arg. Пиши mob, wifi или fresh, или ничего — будет мобильная."; exit 2 ;;
+  esac
+done
 case "$MODE" in
   mob)  DIR_NAME="audit-fast-mob3";  MODE_RU="мобильная сеть" ;;
   wifi) DIR_NAME="audit-fast-wifi3"; MODE_RU="Wi-Fi" ;;
-  *) echo "Не понял режим: $MODE. Пиши mob или wifi, или ничего — будет мобильная."; exit 2 ;;
 esac
 
 BASE="https://raw.githubusercontent.com/n1kopoll/mihomo-parser/main"
@@ -25,8 +35,21 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"; unset MIHOMO_SECRET' EXIT
 
 echo "== Авто-тест: $MODE_RU =="
-echo "Проверь: Bettbox включён, провайдеры обновлены, сеть — $MODE_RU."
 mkdir -p "$PROBER" "$AUDIT_DIR"
+
+# Готовая свежая карта уже есть — тест заново не гоняем, сразу пакуем.
+# Карта свежая: файл есть, не пустой, младше суток, внутри есть записи.
+MAP="$AUDIT_DIR/exit_map.json"
+SKIP_TEST=0
+if [ "$FORCE" -eq 0 ] && [ -s "$MAP" ] && [ -n "$(find "$MAP" -mmin -1440 2>/dev/null)" ]; then
+  if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if len(d)>0 else 1)' "$MAP" 2>/dev/null; then
+    SKIP_TEST=1
+    echo "Готовая свежая карта уже есть, тест заново не гоняю. Заново — добавь fresh в конце команды."
+  fi
+fi
+
+if [ "$SKIP_TEST" -eq 0 ]; then
+echo "Проверь: Bettbox включён, провайдеры обновлены, сеть — $MODE_RU."
 
 # 1. Свежий скрипт теста. Не скачался — берём старый, если есть.
 echo "Обновляю скрипт теста..."
@@ -79,14 +102,21 @@ fi
 cat "$WORK/dry.txt"
 
 # 4. Сам тест. Папку не чистим: оборвётся — та же команда продолжит с места обрыва.
+#    fresh в команде — всё заново (--fresh 0), без него свежие записи не перепроверяются.
 echo "Гоню тест, это надолго. Телефон не выключай, Termux не закрывай."
-if ! AUDIT_DIR="$AUDIT_DIR" python3 "$PROBER/exitaudit_fast.py" --fresh 0 2>&1 | tee "$WORK/run.log"; then
+FRESH_ARG=""
+[ "$FORCE" -eq 1 ] && FRESH_ARG="--fresh 0"
+if ! AUDIT_DIR="$AUDIT_DIR" python3 "$PROBER/exitaudit_fast.py" $FRESH_ARG 2>&1 | tee "$WORK/run.log"; then
   echo "Тест оборвался. Запусти ту же команду ещё раз — продолжит с места обрыва."
   exit 1
+fi
 fi
 
 # 5. Сводка по готовой карте.
 AUDIT_DIR="$AUDIT_DIR" python3 "$PROBER/exitaudit_fast.py" --summary > "$WORK/summary.txt" 2>&1 || true
+if [ ! -s "$WORK/summary.txt" ]; then
+  python3 -c 'import json,sys; print("нод в карте:", len(json.load(open(sys.argv[1]))))' "$MAP" > "$WORK/summary.txt" 2>/dev/null || true
+fi
 cat "$WORK/summary.txt"
 
 # 6. Всё в один архив в папку Download телефона.
