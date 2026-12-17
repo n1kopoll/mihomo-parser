@@ -1,1 +1,0 @@
-vless://22a6bbd9-049f-0001-8bd2-f5a1ed689c49@proru.krusofiya.fun:443?encryption=none&type=xhttp&security=reality&sni=proru.krusofiya.fun&pbk=gbEu7-k5GbA4Pw74tXUUIkRzNC0yv8X6ytU2XMwzEHU&sid=b7fb256b87940c3e&fp=firefox&spx=/&path=/sync/6ef2efd8bf44&mode=auto&allowInsecure=0#%F0%9F%87%B7%F0%9F%87%BA%20%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D1%8F%2001%20%5BXHTTP%5D
